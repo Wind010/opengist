@@ -70,6 +70,8 @@ type config struct {
 
 	uploadOrphanTTLDuration time.Duration // parsed once in InitConfig; use UploadOrphanTTLDuration()
 
+	DisableComments bool `yaml:"disable-comments" env:"OG_DISABLE_COMMENTS"`
+
 	UnixSocketPermissions string `yaml:"unix-socket-permissions" env:"OG_UNIX_SOCKET_PERMISSIONS"`
 
 	SshGit                string `yaml:"ssh.git-enabled" env:"OG_SSH_GIT_ENABLED"` // builtin | host | disabled (true → builtin, false → disabled)

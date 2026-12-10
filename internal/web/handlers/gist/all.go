@@ -2,6 +2,7 @@ package gist
 
 import (
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -86,18 +87,22 @@ func AllGists(ctx *context.Context) error {
 			urlPage = "-/search"
 			gists, err = db.GetAllGistsFromSearch(currentUserId, ctx.QueryParam("q"), pageInt-1, sort, order, "")
 		case "topics":
-			ctx.SetData("htmlTitle", ctx.TrH("gist.list.topic-results-topic", ctx.Param("topic")))
-			ctx.SetData("topic", ctx.Param("topic"))
-			urlPage = "-/topics/" + ctx.Param("topic")
+			topic := ctx.Param("topic")
+			if decoded, err := url.PathUnescape(topic); err == nil {
+				topic = decoded
+			}
+			ctx.SetData("htmlTitle", ctx.TrH("gist.list.topic-results-topic", topic))
+			ctx.SetData("topic", topic)
+			urlPage = "-/topics/" + topic
 
-			if languages, err := db.GetGistLanguagesByTopic(currentUserId, ctx.Param("topic")); err != nil {
+			if languages, err := db.GetGistLanguagesByTopic(currentUserId, topic); err != nil {
 				return ctx.ErrorRes(500, "Error fetching languages", err)
 			} else {
 				ctx.SetData("languages", languages)
 			}
 
 			title, language, visibility, topics := readGistFilters(ctx, pagination)
-			gists, _, err = db.GetAllGistsByTopicFiltered(currentUserId, ctx.Param("topic"), title, language, visibility, topics, pageInt-1, sort, order)
+			gists, _, err = db.GetAllGistsByTopicFiltered(currentUserId, topic, title, language, visibility, topics, pageInt-1, sort, order)
 		case "all":
 			ctx.SetData("currentPage", "all")
 			ctx.SetData("htmlTitle", ctx.TrH("gist.list.all"))
@@ -277,10 +282,29 @@ func Search(ctx *context.Context) error {
 		return ctx.ErrorRes(500, "Error searching gists", err)
 	}
 
+	// The index returns a page of 10 IDs, plus the first ID of the next page if
+	// there is one. Page existence and navigation are based on these IDs, since
+	// some of their gists may not be shown below.
+	const perPage = 10
+	hasNext := len(gistsIds) > perPage
+	if hasNext {
+		gistsIds = gistsIds[:perPage]
+	}
+	if len(gistsIds) == 0 && pageInt != 1 {
+		return ctx.ErrorRes(404, ctx.Tr("error.page-not-found"), nil)
+	}
+
 	gists, err := db.GetAllGistsByIds(gistsIds)
 	if err != nil {
 		return ctx.ErrorRes(500, "Error fetching gists", err)
 	}
+
+	// The index is updated asynchronously and can be out of date, so only keep
+	// the gists the current user is allowed to see (public or their own). The
+	// hit count and language facets from the index still count the others.
+	gists = slices.DeleteFunc(gists, func(gist *db.Gist) bool {
+		return gist.Private != db.PublicVisibility && gist.UserID != currentUserId
+	})
 
 	renderedGists := make([]*render.RenderedGist, 0, len(gists))
 	for _, gist := range gists {
@@ -291,10 +315,8 @@ func Search(ctx *context.Context) error {
 		renderedGists = append(renderedGists, &rendered)
 	}
 
-	if err = handlers.Paginate(ctx, renderedGists, pageInt, 10, "gists", "-/search", 2, pagination); err != nil {
-		return ctx.ErrorRes(404, ctx.Tr("error.page-not-found"), nil)
-	}
-
+	handlers.SetPagination(ctx, pageInt, hasNext, "-/search", 2, pagination)
+	ctx.SetData("gists", renderedGists)
 	ctx.SetData("htmlTitle", ctx.TrH("gist.list.search-results"))
 	ctx.SetData("nbHits", nbHits)
 	ctx.SetData("langs", langs)

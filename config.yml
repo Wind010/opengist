@@ -71,6 +71,8 @@ disable-file-upload: false
 # file out of uploads/ and are unaffected. Go duration format (e.g. "1h", "24h", "30m").
 # Default: 1h
 upload-orphan-ttl: 1h
+# Disable comments on gists and hide existing ones (either `true` or `false`). Default: false
+disable-comments: false
 
 # File permissions for Unix socket (octal format). Default: 0666
 unix-socket-permissions: 0666
